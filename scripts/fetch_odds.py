@@ -31,7 +31,7 @@ from collections import Counter
 import pandas as pd
 import requests
 
-from common import DATA_DIR, event_not_started, MARKETS, TEAM_CODE_TO_NAME, TEAM_NAME_TO_CODE, utcnow_iso
+from common import DATA_DIR, event_not_started, slate_game_not_started, MARKETS, TEAM_CODE_TO_NAME, TEAM_NAME_TO_CODE, utcnow_iso
 from kalshi import fetch_kalshi_quotes
 
 ODDS_API_BASE = "https://api.the-odds-api.com/v4"
@@ -366,7 +366,13 @@ def main():
                 if missing:
                     print(f"  no live quotes at all for: {missing}")
             else:
-                print("Live odds call returned no player-prop quotes; falling back to sample data.")
+                # A working feed with nothing to quote -- e.g. Monday night
+                # once every game of the week has kicked off, before books
+                # post next week's props. That's a real "no props right
+                # now", not a missing feed, so don't paper over it with
+                # synthetic lines.
+                source = "live"
+                print("Live odds call returned no player-prop quotes (nothing upcoming to quote yet).")
         except requests.RequestException as exc:
             print(f"Live odds fetch failed ({exc}); falling back to sample data.")
 
@@ -374,9 +380,12 @@ def main():
         quotes = generate_sample(slate, stats_df)
 
     kalshi_quotes = []
-    if not slate.empty:
+    # Kalshi keeps trading through a game, so only quote games still ahead
+    # of kickoff -- the same rule fetch_live applies to the Odds API.
+    upcoming = slate[[slate_game_not_started(g) for _, g in slate.iterrows()]] if not slate.empty else slate
+    if not upcoming.empty:
         try:
-            kalshi_quotes = fetch_kalshi_quotes(slate, stats_df)
+            kalshi_quotes = fetch_kalshi_quotes(upcoming, stats_df)
         except Exception as exc:  # best-effort supplementary source; never break the run over it
             print(f"Kalshi fetch failed ({type(exc).__name__}: {exc}); continuing without it.")
     quotes = quotes + kalshi_quotes

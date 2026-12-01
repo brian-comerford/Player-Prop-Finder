@@ -1194,7 +1194,17 @@ def main():
     print(f"Wrote {len(player_props)} props -> data/props.json, {len(td_props)} Anytime TD props -> data/anytime_td_props.json")
     print(meta)
 
-    if season_week["upcoming_season"] is not None and season_week["upcoming_week"] is not None:
+    if odds_meta["source"] == "sample":
+        # Sample odds are synthetic lines built from the players' own
+        # stats -- recent enough to include games already played this
+        # week -- so grading them would be grading made-up bets with
+        # hindsight. And sample props cover every team on the slate, so
+        # snapshotting them would also overwrite the frozen real picks of
+        # games that have already kicked off. (This happened to 2026 week
+        # 12: a run during Monday Night Football, with every game already
+        # started and no live props left, replaced the week's real picks.)
+        print("Sample odds: not snapshotting picks into history.")
+    elif season_week["upcoming_season"] is not None and season_week["upcoming_week"] is not None:
         # Snapshots every market together (Anytime TD included) -- grading
         # and both track records are derived from this same combined
         # history, split apart only when read (see build_track_record's
