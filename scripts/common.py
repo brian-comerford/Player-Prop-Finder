@@ -293,6 +293,21 @@ def event_not_started(event, now=None):
     return kickoff > (now or dt.datetime.now(dt.timezone.utc))
 
 
+def slate_game_not_started(game, now=None):
+    """The same check for a schedule row (games_recent.csv: gameday plus
+    gametime in US Eastern). A row with no kickoff time counts as upcoming,
+    and so does one that can't be parsed."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        kickoff = dt.datetime.strptime(f"{game['gameday']} {game['gametime']}", "%Y-%m-%d %H:%M").replace(
+            tzinfo=ZoneInfo("America/New_York")
+        )
+    except (KeyError, TypeError, ValueError):
+        return True
+    return kickoff > (now or dt.datetime.now(dt.timezone.utc))
+
+
 def pick_units(price, hit):
     """Profit/loss in units for a flat 1-unit bet at these American odds --
     the real price the recommended side was quoted at, not an assumed
