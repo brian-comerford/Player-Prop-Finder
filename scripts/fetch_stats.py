@@ -6,6 +6,7 @@ No API key is required for this data.
 """
 import json
 import os
+import time
 
 import pandas as pd
 import requests
@@ -71,10 +72,34 @@ ESPN_STAT_IDS = {
 }
 
 
-def download(url, dest, timeout=120):
+# Waits between attempts, in seconds. nflverse re-uploads its release
+# files as games finish, and a file can 404 for a short while mid-upload
+# (the 2026-12-29 20:35 UTC build failed on schedules/games.csv that way,
+# though it was there for the run at 13:27 and again minutes later).
+RETRY_WAITS = (10, 30, 60, 120)
+
+
+def download(url, dest, timeout=120, required=False):
+    """Saves url to dest, retrying connection errors, timeouts, rate limits
+    and server errors. With required=True a 404 is retried too: the file
+    the whole run depends on is known to exist, so a 404 means it's
+    mid-upload. Optional files keep treating a 404 as "not published yet"
+    (e.g. a season that hasn't started) and fail fast for their callers."""
     print(f"Downloading {url}")
-    resp = requests.get(url, timeout=timeout)
-    resp.raise_for_status()
+    for attempt, wait in enumerate((*RETRY_WAITS, None), start=1):
+        try:
+            resp = requests.get(url, timeout=timeout)
+            retryable = resp.status_code in (429, 500, 502, 503, 504) or (required and resp.status_code == 404)
+            if not retryable or wait is None:
+                resp.raise_for_status()
+                break
+            problem = f"HTTP {resp.status_code}"
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            if wait is None:
+                raise
+            problem = type(exc).__name__
+        print(f"  attempt {attempt} failed ({problem}); retrying in {wait}s")
+        time.sleep(wait)
     with open(dest, "wb") as f:
         f.write(resp.content)
     print(f"  -> saved {dest} ({len(resp.content):,} bytes)")
@@ -423,11 +448,11 @@ def main():
     os.makedirs(RAW_DIR, exist_ok=True)
 
     games_path = os.path.join(RAW_DIR, "games.csv")
-    download(NFLVERSE_GAMES_URL, games_path)
+    download(NFLVERSE_GAMES_URL, games_path, required=True)
     games = pd.read_csv(games_path, low_memory=False)
 
     stats_path = os.path.join(RAW_DIR, "player_stats_full.csv")
-    download(NFLVERSE_PLAYER_STATS_URL, stats_path)
+    download(NFLVERSE_PLAYER_STATS_URL, stats_path, required=True)
     stats = pd.read_csv(stats_path, low_memory=False)
 
     baseline_season, upcoming_season, upcoming_week = stats_season_and_upcoming_week(games, stats)
